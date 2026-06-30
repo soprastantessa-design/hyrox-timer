@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HYROX Style Timer</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin:0; background:#111; color:#fff; display:flex; min-height:100vh; align-items:center; justify-content:center; }
+    .app { width:min(720px, 92vw); text-align:center; }
+    h1 { font-size: clamp(28px, 6vw, 54px); margin: 0 0 12px; }
+    .phase { font-size: clamp(18px, 3vw, 28px); opacity:.85; margin-bottom:12px; }
+    .exercise { font-size: clamp(28px, 7vw, 72px); font-weight:800; margin: 18px 0; }
+    .time { font-variant-numeric: tabular-nums; font-size: clamp(72px, 20vw, 180px); font-weight:900; line-height:.95; margin: 18px 0; }
+    .next { font-size: clamp(16px, 2.5vw, 24px); opacity:.8; min-height: 34px; }
+    .controls { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:28px; }
+    button { border:0; border-radius:999px; padding:14px 22px; font-weight:700; font-size:16px; cursor:pointer; }
+    .primary { background:#fff; color:#111; }
+    .secondary { background:#333; color:#fff; }
+    .work { background:#132c1a; }
+    .rest { background:#2b1d12; }
+    .break { background:#122333; }
+    .done { background:#22112d; }
+    .small { margin-top:18px; opacity:.65; font-size:14px; }
+  </style>
+</head>
+<body class="work">
+  <main class="app">
+    <h1>HYROX Style Timer</h1>
+    <div id="phase" class="phase">Pronto</div>
+    <div id="exercise" class="exercise">Premi Start</div>
+    <div id="time" class="time">00:00</div>
+    <div id="next" class="next"></div>
+    <div class="controls">
+      <button id="startPause" class="primary">Start</button>
+      <button id="prev" class="secondary">Indietro</button>
+      <button id="nextBtn" class="secondary">Avanti</button>
+      <button id="reset" class="secondary">Reset</button>
+    </div>
+    <div class="small">Round 1-2: 45s lavoro / 15s pausa · 1 min tra i round · Round 3: 60s lavoro / 20s pausa</div>
+  </main>
+<script>
+const exercises = [
+  'Ski Erg / Battle Rope',
+  'Walking Lunges con manubri',
+  'Burpee Broad Jump',
+  'Row Erg / Bike / Tapis roulant',
+  'Sled Push / Farmer Walk',
+  'Wall Ball / Thruster con manubri',
+  'Kettlebell Swing',
+  'Farmer Carry'
+];
+
+const steps = [];
+function addRound(round, workSec, restSec) {
+  exercises.forEach((ex, i) => {
+    steps.push({type:'work', round, label: ex, seconds: workSec});
+    if (i < exercises.length - 1) steps.push({type:'rest', round, label:'Pausa', seconds: restSec, next: exercises[i+1]});
+  });
+}
+addRound(1,45,15);
+steps.push({type:'break', round:1, label:'Pausa tra le serie', seconds:60, next:exercises[0]});
+addRound(2,45,15);
+steps.push({type:'break', round:2, label:'Pausa prima del finisher', seconds:60, next:exercises[0]});
+addRound(3,60,20);
+steps.push({type:'done', round:3, label:'Workout completato', seconds:0});
+
+let idx = 0, remaining = steps[0].seconds, running = false, interval = null;
+const phaseEl = document.getElementById('phase');
+const exerciseEl = document.getElementById('exercise');
+const timeEl = document.getElementById('time');
+const nextEl = document.getElementById('next');
+const startPauseBtn = document.getElementById('startPause');
+
+function beep(freq=880, duration=140) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = freq;
+    osc.connect(gain); gain.connect(ctx.destination);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    osc.start(); osc.stop(ctx.currentTime + duration/1000);
+  } catch(e) {}
+}
+function fmt(s){ return String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); }
+function render(){
+  const step = steps[idx];
+  document.body.className = step.type;
+  if (step.type === 'work') phaseEl.textContent = `Round ${step.round} · Lavoro`;
+  else if (step.type === 'rest') phaseEl.textContent = `Round ${step.round} · Recupero`;
+  else if (step.type === 'break') phaseEl.textContent = 'Recupero lungo';
+  else phaseEl.textContent = 'Fine';
+  exerciseEl.textContent = step.label;
+  timeEl.textContent = fmt(remaining);
+  nextEl.textContent = step.next ? `Prossimo: ${step.next}` : '';
+  startPauseBtn.textContent = running ? 'Pausa' : 'Start';
+}
+function goNext(){
+  if (idx < steps.length - 1) { idx++; remaining = steps[idx].seconds; beep(980,120); render(); }
+  if (steps[idx].type === 'done') { stop(); beep(660,180); setTimeout(()=>beep(880,180),220); }
+}
+function goPrev(){
+  if (idx > 0) { idx--; remaining = steps[idx].seconds; render(); }
+}
+function tick(){
+  if (steps[idx].type === 'done') return stop();
+  if (remaining <= 0) { goNext(); return; }
+  remaining--;
+  if (remaining > 0 && remaining <= 3) beep(740,80);
+  render();
+  if (remaining === 0) setTimeout(goNext, 1000);
+}
+function start(){ if(!running){ running = true; render(); interval = setInterval(tick,1000); } }
+function stop(){ running = false; clearInterval(interval); interval = null; render(); }
+function reset(){ stop(); idx = 0; remaining = steps[0].seconds; render(); }
+startPauseBtn.onclick = () => running ? stop() : start();
+document.getElementById('nextBtn').onclick = goNext;
+document.getElementById('prev').onclick = goPrev;
+document.getElementById('reset').onclick = reset;
+render();
+</script>
+</body>
+</html>
